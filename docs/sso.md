@@ -351,6 +351,8 @@ matcher is needed.
   your user-level `~/.npmrc` (never in the repo's), or
   `NODE_AUTH_TOKEN=$(gh auth token)` for a one-off. Docker:
   `NODE_AUTH_TOKEN=$(gh auth token) docker build --secret id=NODE_AUTH_TOKEN,env=NODE_AUTH_TOKEN .`
+- `npm` still installs Express beside Fastify (5.2.1, through `@kisaesdevlab/vibe-auth` 1.0.28's
+  peer dependency, which `npm ls express` traces). Nothing loads it; it is dead weight, reported upstream.
 - **Building with compose needs the token too**: `NODE_AUTH_TOKEN=$(gh auth token) docker compose build`.
   `docker-compose.yml` passes it to the api and worker builds as a build secret.
 
