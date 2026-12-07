@@ -1001,7 +1001,7 @@ historical — read this table first.
 | DigitalOcean provider configured in the Router; `glm-5.3-flash` probed for vision; policies bound | P4, P7, P8 | **runbook step**, decided 2026-09-02 — see decision log |
 | Router OpenAPI spec published | P3 | **moot** — no spec exists; SDK is the contract (Q3) |
 | DigitalOcean DPA executed | before live client data | not started |
-| Vibe Auth client `@kisaesdevlab/vibe-auth` ≥ 1.0.4 on GitHub Packages | P16 | **published** — 1.0.0–1.0.4 listed 2026-09-19. Restricted package: installs need `read:packages`. CI's `GITHUB_TOKEN` reads it today (confirmed by PR #1's run); if that ever 403s, the package's *Manage Actions access* no longer grants this repo |
+| Vibe Auth client `@kisaesdevlab/vibe-auth` ≥ 1.0.28 on GitHub Packages | P16 | **published**; pinned `^1.0.28` 2026-12-06 (was `^1.0.4`; see the decision log). 1.0.0–1.0.4 listed 2026-09-19. Restricted package: installs need `read:packages`. CI's `GITHUB_TOKEN` reads it today (confirmed by PR #1's run); if that ever 403s, the package's *Manage Actions access* no longer grants this repo |
 | Vibe Auth broker ≥ 1.0.4 deployed and this app registered with it | P16 exit | **operator step** — `docs/sso.md`. Before 1.0.4 an MFA-enrolling sign-in carried no MFA `amr` and would be refused here (Q18) |
 | Vibe-Appliance manifest `sso` block + env-template keys for `vibe-1040` | P16 LAN-box check | **not started, outside this repo** — scoped out 2026-09-19 (Q19); checklist in `docs/sso.md`. **Unblocked 2026-09-22:** v0.10.0 is published, so the manifest change may now land without the release-ordering hazard in Vibe Auth's findings. **Added 2026-09-20:** the block now carries `breakglassStatusCommand`, which the appliance schema rejects under strict validation (`sso` is `additionalProperties: false`) and `lib/identity.sh` does not read — the schema key and the status-pill / `oidc_only`-guard wiring are appliance work, item 1 of the same checklist |
 | OpenTax engine, pinned version, verified by checksum | P17 stages 2–3 | **not started** — `filedcom/opentax`, AGPL v3, launched 2026-09-22 by the Open Tax Technology Alliance. A `deno compile` single binary, so it needs a glibc base and cannot live in this repo's Alpine runtime image. Young and largely AI-maintained: pin the release and verify the SHA-256, never `install.sh \| sh` into latest |
@@ -1042,6 +1042,17 @@ requires an explicit decision entry below, not a silent implementation choice.
 
 Append here when a locked decision changes or a significant implementation choice is made
 that future phases depend on. Date, decision, reason, phases affected.
+
+**2026-12-06 — `@kisaesdevlab/vibe-auth` 1.0.4 → 1.0.28 (P16).** What changed here: the
+login-CSRF sign-in cookie (`vibe_auth_login_*`, Path `/auth/oidc/callback`) is required by the
+callback, and its `Secure` is `SESSION_SECURE` via `loginCookieSecure`, never the request
+scheme; the role map is stated in full (1.0.6 no longer maps `vibe-manager` for this
+vocabulary); the last-admin floor is now also the engine's (`countOtherActiveAdmins`) and
+`setRole` answers `false` instead of writing its own row; `breakglass status` reports the
+authenticator (`breakglassCheck`) and `breakglass verify` works (`verifyLocalPassword`);
+`auth.ready()` logs IdP reachability after listen. **Not adopted:** `rebindIdentity` (no step-up
+here; Test connection on authentik signs an SSO-born admin out, documented) and
+`requireResolvedRole` (left off, as the package intends for products). Q18 unchanged.
 
 **2026-09-25 — Five environment keys become audited settings; five stay in the environment.**
 (§11, §14, QUESTIONS.md Q26. Kurt's call, asked in his own words: "Please turn on by default or

@@ -15,8 +15,15 @@ changes in any mode.
 | `oidc_only` | the button only | the break-glass account, at `/login/local` |
 
 The mode is seeded from the environment and can be changed at **Admin → Authentication**
-(admins only). What that page stores overrides the environment, as with every other firm
-setting.
+(admins only), with two exceptions that make the environment win (`@kisaesdevlab/vibe-auth`
+1.0.23 and 1.0.24):
+
+- once `VIBE_OIDC_CLIENT_ID` is set in the environment, the issuer, internal base, client ID and
+  client secret come from the environment only; the page shows them read-only and a stored copy
+  is ignored (a boot warning names it);
+- once `VIBE_OIDC_CLIENT_ID` **and** `VIBE_AUTH_MODE` are both set, the mode is the
+  environment's too. On the appliance that is the normal state: change it with
+  `sudo vibe identity mode vibe-1040 <mode>`, not from the page.
 
 ---
 
@@ -55,6 +62,29 @@ context — so authentik enrols TOTP or static codes there. That is enough to sa
 
 ---
 
+## The sign-in cookie (one browser, one address)
+
+Since `@kisaesdevlab/vibe-auth` 1.0.28, `GET /auth/oidc/start` sets a short-lived cookie,
+`vibe_auth_login_<hash>` (`HttpOnly`, `SameSite=Lax`, `Path=/auth/oidc/callback`, five minutes),
+and `/auth/oidc/callback` refuses a browser that does not bring it back: error page "This
+sign-in was not started in this browser…" and a `vibe.auth.login.failure` row with
+`reason: browser_mismatch`. That closes login CSRF — someone stopping their own sign-in at the
+callback and sending the link to a colleague, who would then be working in the sender's
+account. The callback clears the cookie, whatever the outcome.
+
+What follows for operators:
+
+- **Sign in on the address in `VIBE_OIDC_PUBLIC_URL`.** A browser that starts on another name
+  for the same box (the LAN IP when the public URL is a hostname, or the reverse) comes back to
+  the registered address without the cookie and is refused. Bookmark the registered address.
+- **`Secure` follows `SESSION_SECURE`**, the same switch as `v1040_session` — not the request's
+  scheme, which `tailscale serve` reports as `http` on an origin the browser treats as secure.
+  `SESSION_SECURE=true` on a plain-HTTP origin breaks SSO the same way it breaks local sign-in.
+- **Scripts that walk the redirect chain need a cookie jar**: keep `Set-Cookie` from `start` and
+  send it to the callback. `test/sso.test.ts` (`ssoStart` / `ssoSignIn`) shows the pattern.
+
+---
+
 ## Break-glass account
 
 `oidc_only` hides the local form from everyone, so there must be a way in when the identity
@@ -71,8 +101,10 @@ docker exec -i vibe-1040 node node_modules/@kisaesdevlab/vibe-auth/dist/cli.js b
 ```
 
 It prints the password **once**. Store it where the firm keeps emergency credentials.
-`breakglass rotate` issues a new one; `breakglass status` reports whether the account exists —
-and nothing about its second factor, which that package knows nothing about.
+`breakglass rotate` issues a new one; `breakglass status --json` reports whether the account
+exists and, through this app's adapter, whether its authenticator is enrolled
+(`secondFactorEnrolled`); `breakglass verify --json` (password on stdin) says whether a stored
+password still opens it, without counting as a sign-in.
 
 **2. Enrol its authenticator — immediately, as the very next thing, not during an outage.**
 Unlike the other Vibe products, this account is *not* exempt from the second factor. `ensure`
@@ -200,7 +232,7 @@ An account that already has a local factor is unaffected and resets as before.
 
 **The last admin is never demoted by a role sync.** If the firm's only active admin signs in
 through the IdP while their groups map to `partner` or `staff`, the role is kept, a warning is
-logged, and a `vibe.auth.role.changed` row with `refused: true` is written. Put that person in
+logged, and a `vibe.auth.role.changed` row with `refused: true, reason: last_admin` is written. Put that person in
 `vibe-admin`, or make a second admin first. (The break-glass account does not count as one.)
 
 Likewise the break-glass account cannot be disabled or demoted from Admin → Users
@@ -299,13 +331,21 @@ matcher is needed.
 - **Audit**: Vibe Auth's event names, verbatim, in `audit_log` behind the same TIN scrubber as
   everything else — `vibe.auth.login.success|failure`, `user.provisioned`, `user.linked`,
   `role.changed`, `logout`, `mode.changed`, `breakglass.used|rotated`, `idp.unreachable`,
-  `settings.changed`. Filter the audit viewer by `vibe.auth`.
+  `settings.changed`. Filter the audit viewer by `vibe.auth`. (`stepup.success`,
+  `logout.held` and `session.rebound` exist in the package but are never written here: this
+  app has no step-up and no `rebindIdentity`.)
 
 ## Known rough edges
 
 - **The connection test does not report back on its own.** Its popup uses an inline script,
   which this app's Content-Security-Policy blocks deliberately. The result is recorded
   server-side; the Authentication page re-reads when you close the popup.
+- **Test connection signs an SSO-signed-in admin out, on authentik.** authentik answers the
+  test's `prompt=login` by replacing its own session and sending back-channel logout for the
+  old one, which ends the admin's session here. Sign in again; the test result stands.
+  The package can keep the session across this (`SessionAdapter.rebindIdentity`, 1.0.21), but
+  that moves an MFA-satisfied session onto a new IdP session, and this app has no step-up that
+  needs it, so it is not implemented. An admin signed in locally is unaffected.
 - **`npm install` needs a token.** `@kisaesdevlab/vibe-auth` is on GitHub Packages, which wants
   a credential even to read. Put `//npm.pkg.github.com/:_authToken=<PAT with read:packages>` in
   your user-level `~/.npmrc` (never in the repo's), or
@@ -313,8 +353,6 @@ matcher is needed.
   `NODE_AUTH_TOKEN=$(gh auth token) docker build --secret id=NODE_AUTH_TOKEN,env=NODE_AUTH_TOKEN .`
 - **Building with compose needs the token too**: `NODE_AUTH_TOKEN=$(gh auth token) docker compose build`.
   `docker-compose.yml` passes it to the api and worker builds as a build secret.
-- The package lists Express as a required peer, so npm installs it beside Fastify. Nothing
-  loads it; it is dead weight, reported upstream.
 
 ## Testing
 
@@ -334,7 +372,10 @@ Postgres migrated to 0011 and skips itself, loudly, otherwise.
 4. **Break-glass email is `@appliance.local`**, not `@localhost`: this app's sign-in validates
    an email address and rejects a dotless domain.
 5. **Vibe-Appliance edits are not in this change** (Q19); the manifest here is ready to copy.
-6. **Pinned `^1.0.4`**, not `^1.0.3`, for the broker-side `amr` fix above.
+6. **Pinned `^1.0.28`** (was `^1.0.4`, for the broker-side `amr` fix above): the login-CSRF
+   sign-in cookie, explicit role map (1.0.6 stopped guessing `vibe-manager`), the engine's own
+   last-admin guard, `auth.ready()`, and `breakglass verify` / `status` with this app's
+   authenticator check.
 7. **Role sync has a floor** and **SSO-only accounts cannot self-reset** — neither is in the
    plan or the package; both came out of code review (above).
 8. **Break-glass is guarded in every mode, cannot self-reset, and has a readiness check of this
