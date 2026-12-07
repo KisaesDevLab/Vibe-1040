@@ -37,8 +37,9 @@ nontaxable by the engine alone, and four refundable-credit lines computed and sh
 and three questions raised (Q28–Q30). The node map is at `2025.2`. **v0.12.1 images are
 published** as of 2026-09-27 (release run 30, on merge `28c9ad2`, dispatched by hand — again no
 git tag), carrying that review and the `/health` liveness fix from the appliance incident, both
-via PR #9 (`5169c31`). **v0.12.2** (2026-12-07) carries `@kisaesdevlab/vibe-auth` 1.0.28 from
-PR #14 (`f903de1`); see *v0.12.2* below.
+via PR #9 (`5169c31`). **v0.12.2 images are published** as of 2026-12-07 (release runs 31 and
+32, on merge `90c3b47`, and this time the git tag `v0.12.2` was pushed), carrying
+`@kisaesdevlab/vibe-auth` 1.0.28 from PR #14 (`f903de1`); see *v0.12.2* below.
 **Blocked by:** nothing for development. P14 cannot *exit* until Router region pinning
 lands (QUESTIONS.md Q11). P16 cannot *exit* until it has been signed into from a real browser
 against a real Vibe Auth (below). P17 cannot *exit* until Q21 is answered and the fixture
@@ -146,9 +147,15 @@ working.
 **What does not change.** Q21 is still unanswered, so the draft return still must not be pointed
 at live client data; P16 still cannot exit until it has been signed into from a real browser
 against a real Vibe Auth. All three version sites move together — `package.json`,
-`package-lock.json` and `APP_VERSION` in `src/router/client.ts`. The release run is dispatched by
-hand with the tag input `v0.12.2`, as for the three releases before; a tag push is tried, and its
-outcome recorded here with the run number once the images have published.
+`package-lock.json` and `APP_VERSION` in `src/router/client.ts`. **Published 2026-12-07 as
+release run 31** (`47854664198`), dispatched by hand against merge `90c3b47` (PR #15, the version
+bump) with the tag input `v0.12.2`: the appliance, the sidecar and the OpenTax engine image at
+`v0.12.2` and `latest`, verify and publish both green. **The git tag `v0.12.2` was then pushed
+from an agent session and accepted** — the first time since v0.10.0 — so the tag-triggered path
+of `release.yml` ran for the first time as **run 32** (`47855980417`), also green, and published
+`0.12.2` and the floating `0.12` from the same commit. It also moved `latest`: on all three
+packages `latest` is run 32's build, while `v0.12.2` is run 31's (same commit, different digests).
+The tags v0.11.0, v0.12.0 and v0.12.1 are still not pushed.
 
 ### v0.12.1 — the appliance comes up, and the OpenTax review lands
 
