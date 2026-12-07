@@ -39,8 +39,9 @@ published** as of 2026-09-27 (release run 30, on merge `28c9ad2`, dispatched by 
 git tag), carrying that review and the `/health` liveness fix from the appliance incident, both
 via PR #9 (`5169c31`). **v0.12.2 images are published** as of 2026-12-07 (release runs 31 and
 32, on merge `90c3b47`, and this time the git tag `v0.12.2` was pushed), carrying
-`@kisaesdevlab/vibe-auth` 1.0.28 from PR #14 (`f903de1`); see *v0.12.2* below. **v0.12.3**
-(2026-12-07) carries `@kisaesdevlab/vibe-auth` 1.0.30; see *v0.12.3* below.
+`@kisaesdevlab/vibe-auth` 1.0.28 from PR #14 (`f903de1`); see *v0.12.2* below. **v0.12.3 images
+are published** as of 2026-12-07 (release run 33, on merge `538b947`, tag push only), carrying
+`@kisaesdevlab/vibe-auth` 1.0.30 from PR #17; see *v0.12.3* below.
 **Blocked by:** nothing for development. P14 cannot *exit* until Router region pinning
 lands (QUESTIONS.md Q11). P16 cannot *exit* until it has been signed into from a real browser
 against a real Vibe Auth (below). P17 cannot *exit* until Q21 is answered and the fixture
@@ -146,8 +147,12 @@ userinfo wait `VIBE_OIDC_TIMEOUT_MS` (default 15000) and retry once when nothing
 with `idp_timeout` / `idp_unreachable` rather than `token_invalid`. Here: Fastify's default request
 serializer wrote the OIDC callback's `code` and `state` into the log; `src/lib/logger.ts` keeps
 its fields and redacts the query string (`test/logger.test.ts`). Still no `markStepUp` or
-`rebindIdentity`, deliberately. The same three version sites move together. Published by the tag
-push alone (no dispatch), so `v0.12.3` and `latest` are one build.
+`rebindIdentity`, deliberately. The same three version sites move together. **Published 2026-12-07
+as release run 33** (`47868978214`), triggered by pushing the annotated git tag `v0.12.3` on merge
+`538b947` (PR #17) and nothing else — no dispatch this time, so there is one build: on all three
+packages (`vibe-1040`, `-sidecar`, `-opentax`) `0.12.3`, `0.12` and `latest` are the same digest
+(`vibe-1040` `sha256:d60a6fba…`, sidecar `sha256:2eb703fb…`, opentax `sha256:0e7c2124…`). The
+tag-triggered path names the version `0.12.3` (no `v`), as run 32 did for `0.12.2`.
 
 ### v0.12.2 — the Vibe Auth 1.0.28 client
 
