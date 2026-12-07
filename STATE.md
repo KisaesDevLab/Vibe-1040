@@ -39,7 +39,8 @@ published** as of 2026-09-27 (release run 30, on merge `28c9ad2`, dispatched by 
 git tag), carrying that review and the `/health` liveness fix from the appliance incident, both
 via PR #9 (`5169c31`). **v0.12.2 images are published** as of 2026-12-07 (release runs 31 and
 32, on merge `90c3b47`, and this time the git tag `v0.12.2` was pushed), carrying
-`@kisaesdevlab/vibe-auth` 1.0.28 from PR #14 (`f903de1`); see *v0.12.2* below.
+`@kisaesdevlab/vibe-auth` 1.0.28 from PR #14 (`f903de1`); see *v0.12.2* below. **v0.12.3**
+(2026-12-07) carries `@kisaesdevlab/vibe-auth` 1.0.30; see *v0.12.3* below.
 **Blocked by:** nothing for development. P14 cannot *exit* until Router region pinning
 lands (QUESTIONS.md Q11). P16 cannot *exit* until it has been signed into from a real browser
 against a real Vibe Auth (below). P17 cannot *exit* until Q21 is answered and the fixture
@@ -133,6 +134,20 @@ had been broken or missing since P0 were closed, and each found a real defect on
 skips locally — the auth package is stubbed here, so CI is the only place its 28 run) and 16 in
 the UI, against a real Postgres at 0013. `npm run lint` clean in both packages.
 `npm run draft -- --truth` still 13 agreed, 0 disagreed.
+
+### v0.12.3 — the Vibe Auth 1.0.30 client
+
+Cut 2026-12-07. A patch release: `@kisaesdevlab/vibe-auth` 1.0.28 → 1.0.30 in the server and the
+UI, and the request log no longer writes query strings. From the package: when authentik does not
+answer, `/auth/oidc/start` sends the browser back to `/?vibe_auth_error=idp_unreachable` instead
+of a 503 or a blank 502, and `LoginPanel` says the identity provider could not be reached (nothing
+here starts sign-in on its own, so there is no loop); the callback's token exchange, JWKS and
+userinfo wait `VIBE_OIDC_TIMEOUT_MS` (default 15000) and retry once when nothing answered, failing
+with `idp_timeout` / `idp_unreachable` rather than `token_invalid`. Here: Fastify's default request
+serializer wrote the OIDC callback's `code` and `state` into the log; `src/lib/logger.ts` keeps
+its fields and redacts the query string (`test/logger.test.ts`). Still no `markStepUp` or
+`rebindIdentity`, deliberately. The same three version sites move together. Published by the tag
+push alone (no dispatch), so `v0.12.3` and `latest` are one build.
 
 ### v0.12.2 — the Vibe Auth 1.0.28 client
 
