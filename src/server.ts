@@ -36,12 +36,13 @@ import { DraftEngineError } from './draft/client.ts';
 import { loadStartupSettings, startupSettings } from './settings/runtime.ts';
 import { setting } from './settings/store.ts';
 import { NodeMapMissingError } from './draft/nodes.ts';
+import { loggerOptions } from './lib/logger.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
 export async function buildServer() {
   const app = Fastify({
-    logger: { level: env.LOG_LEVEL },
+    logger: loggerOptions(env.LOG_LEVEL),
     // A 300 DPI page inline as base64 is roughly 800 KB; a 60-page bundle upload is much
     // larger. This is the upload limit, not the router's.
     bodyLimit: 64 * 1024 * 1024,

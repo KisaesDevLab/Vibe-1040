@@ -34,7 +34,7 @@
     "@fastify/multipart": "^9.0.3",
     "@fastify/static": "^8.0.4",
     "@kisaes/vibe-ai-client": "^0.2.2",
-    "@kisaesdevlab/vibe-auth": "^1.0.28",
+    "@kisaesdevlab/vibe-auth": "^1.0.30",
     "bullmq": "^5.34.0",
     "drizzle-orm": "^0.38.3",
     "exceljs": "^4.4.0",
