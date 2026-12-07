@@ -20,8 +20,16 @@
  *      the requirement as on regardless, and the settings route refuses the request outright.
  *   3. The session adapter checks `amr` again before writing a row. This one should be
  *      unreachable; it exists so that a future package version that reorders its checks fails
- *      closed instead of open. When it fires the engine has already logged a success, so it
- *      writes its own failure row to set the record straight.
+ *      closed instead of open. When it fires it writes a failure row naming the reason; since
+ *      vibe-auth 1.0.6 the engine then records its own `login.failure` (`session_failed`) and
+ *      no success, and shows its error page.
+ *
+ * ── The sign-in cookie (vibe-auth 1.0.28, login CSRF) ────────────────────────────────────
+ * `/auth/oidc/start` sets a short-lived `vibe_auth_login_*` cookie scoped to the callback path,
+ * and the callback refuses a browser that does not bring it back. Its `Secure` flag follows
+ * `SESSION_SECURE`, the same switch as `v1040_session`, so a plain-HTTP LAN origin works and
+ * an HTTPS one never sends it in the clear. Start and callback must therefore happen in the
+ * same browser, on the host in `VIBE_OIDC_PUBLIC_URL` (not a LAN IP alias of it).
  */
 import formbody from '@fastify/formbody';
 import {
@@ -50,12 +58,13 @@ import {
 import { db, pool } from '../db/client.ts';
 import { users } from '../db/schema.ts';
 import { open, seal } from '../storage/index.ts';
-import { ADMIN_ROLE, PRODUCT_ROLES, vibeAuthAudit, vibeAuthUsers } from './vibeAuthUsers.ts';
+import { ADMIN_ROLE, BREAKGLASS_EMAIL, PRODUCT_ROLES, vibeAuthAudit, vibeAuthUsers } from './vibeAuthUsers.ts';
 
 /**
- * The package is framework-neutral and types its adapter arguments as Express objects. Under
- * `vibeAuthFastify` what actually arrives is the Fastify request and reply, so every adapter
- * method re-types them here, once, rather than casting at each use.
+ * The package is framework-neutral and leaves its adapter arguments untyped. Under
+ * `vibeAuthFastify` what arrives is the Fastify request and reply, so every adapter method
+ * re-types them here, once. Kept as casts rather than `SessionAdapter<FastifyRequest,
+ * FastifyReply>` so the test that calls the adapter directly can pass minimal objects.
  */
 const asRequest = (req: unknown): FastifyRequest => req as FastifyRequest;
 const asReply = (res: unknown): FastifyReply => res as FastifyReply;
@@ -95,7 +104,7 @@ export const vibeAuthSession: SessionAdapter = {
           issuer: identity.issuer,
           sub: identity.subject,
           amr,
-          note: 'refused by the session adapter after the engine accepted it; supersedes the preceding login.success',
+          note: 'refused by the session adapter after the engine accepted the token; the engine records session_failed next',
         },
       });
       throw new Error('refusing an SSO session without proof of a second factor (amr)');
@@ -151,6 +160,14 @@ export const vibeAuthSession: SessionAdapter = {
   async destroyByIdentity(identity) {
     return revokeSessionsByIdentity(identity);
   },
+
+  // No `markStepUp` and no `rebindIdentity` (vibe-auth 1.0.8 / 1.0.21), on purpose. This app has
+  // no step-up (`reauth=1`): its second factor is proven once per session, at sign-in, and the
+  // local MFA gate never re-authenticates through the IdP. The one re-sign-in it does start is
+  // the admin's **Test connection**; on authentik that replaces the IdP session and sends
+  // back-channel logout for the old one, so an admin who signed in by SSO is signed out here
+  // and signs in again (the test result is still recorded). Moving a satisfied session onto a
+  // new IdP session is not worth a new trust path for that.
 };
 
 /** See (2) in the header. */
@@ -176,7 +193,20 @@ export const vibeAuth: VibeAuth = createVibeAuth({
     slug: 'vibe-1040',
     name: 'Vibe 1040',
     // Most privileged first: the package breaks a tie between mapped groups by this order.
-    roles: { roles: [...PRODUCT_ROLES], adminRole: ADMIN_ROLE },
+    roles: {
+      roles: [...PRODUCT_ROLES],
+      adminRole: ADMIN_ROLE,
+      // Stated in full. Since vibe-auth 1.0.6 the package no longer guesses a role for a group
+      // whose name matches none of ours, so `vibe-manager` would otherwise grant nothing.
+      // VIBE_OIDC_ROLE_MAP or the Authentication page still override this.
+      defaultRoleMap: {
+        'vibe-admin': 'admin',
+        'vibe-it': 'admin',
+        'vibe-partner': 'partner',
+        'vibe-manager': 'staff',
+        'vibe-staff': 'staff',
+      },
+    },
   },
   users: vibeAuthUsers,
   session: vibeAuthSession,
@@ -194,6 +224,12 @@ export const vibeAuth: VibeAuth = createVibeAuth({
   basePath: '',
   loginPath: '/',
   breakglassLoginPath: '/login/local',
+  // This app signs people in by email; the package's default would be `@vibe-auth.local`.
+  breakglassEmail: BREAKGLASS_EMAIL,
+  // See "The sign-in cookie" in the header: the same switch as the session cookie's Secure.
+  // Not the package's default, which reads X-Forwarded-Proto: behind `tailscale serve` that
+  // says http on an origin the browser treats as secure (src/config/env.ts, SESSION_SECURE).
+  loginCookieSecure: sessionCookieOptions.secure,
   defaultReturnTo: '/',
   trustProxy: true,
   syncRoles: true,
