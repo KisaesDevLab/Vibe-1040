@@ -37,7 +37,8 @@ nontaxable by the engine alone, and four refundable-credit lines computed and sh
 and three questions raised (Q28–Q30). The node map is at `2025.2`. **v0.12.1 images are
 published** as of 2026-09-27 (release run 30, on merge `28c9ad2`, dispatched by hand — again no
 git tag), carrying that review and the `/health` liveness fix from the appliance incident, both
-via PR #9 (`5169c31`).
+via PR #9 (`5169c31`). **v0.12.2** (2026-12-07) carries `@kisaesdevlab/vibe-auth` 1.0.28 from
+PR #14 (`f903de1`); see *v0.12.2* below.
 **Blocked by:** nothing for development. P14 cannot *exit* until Router region pinning
 lands (QUESTIONS.md Q11). P16 cannot *exit* until it has been signed into from a real browser
 against a real Vibe Auth (below). P17 cannot *exit* until Q21 is answered and the fixture
@@ -131,6 +132,23 @@ had been broken or missing since P0 were closed, and each found a real defect on
 skips locally — the auth package is stubbed here, so CI is the only place its 28 run) and 16 in
 the UI, against a real Postgres at 0013. `npm run lint` clean in both packages.
 `npm run draft -- --truth` still 13 agreed, 0 disagreed.
+
+### v0.12.2 — the Vibe Auth 1.0.28 client
+
+Cut 2026-12-07 from merge `f903de1` (PR #14), on Kurt's instruction to cut patch releases for the
+products that took the 1.0.28 client. A patch release with one change: `@kisaesdevlab/vibe-auth`
+1.0.4 → 1.0.28 (*Decision log, 2026-12-06*). From the package: a sign-in is bound to the browser
+that started it (the `vibe_auth_login_*` cookie, `Secure` exactly when `SESSION_SECURE` is), a
+`return_to` can no longer send a signed-in user off-site, and the D34 hold fix. Here: the role
+map stated in full, the last-admin floor also the engine's, and `breakglass status`/`verify`
+working.
+
+**What does not change.** Q21 is still unanswered, so the draft return still must not be pointed
+at live client data; P16 still cannot exit until it has been signed into from a real browser
+against a real Vibe Auth. All three version sites move together — `package.json`,
+`package-lock.json` and `APP_VERSION` in `src/router/client.ts`. The release run is dispatched by
+hand with the tag input `v0.12.2`, as for the three releases before; a tag push is tried, and its
+outcome recorded here with the run number once the images have published.
 
 ### v0.12.1 — the appliance comes up, and the OpenTax review lands
 
