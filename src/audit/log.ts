@@ -78,6 +78,11 @@ export type AuditAction =
   // on them across every product in the suite — do not rename them into this app's style.
   | 'vibe.auth.login.success'
   | 'vibe.auth.login.failure'
+  // 1.0.8 / 1.0.21. This app has no step-up and no rebindIdentity, so the package never emits
+  // these here today; they are listed because `AuditSink` must accept every name it can send.
+  | 'vibe.auth.stepup.success'
+  | 'vibe.auth.logout.held'
+  | 'vibe.auth.session.rebound'
   | 'vibe.auth.user.provisioned'
   | 'vibe.auth.user.linked'
   | 'vibe.auth.role.changed'
