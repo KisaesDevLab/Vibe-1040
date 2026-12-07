@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@kisaesdevlab/vibe-auth": "^1.0.28",
+    "@kisaesdevlab/vibe-auth": "^1.0.30",
     "qrcode.react": "^4.2.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
