@@ -94,17 +94,40 @@ async function boot(idp: FakeIdp, over: Record<string, string> = {}, opts: { sta
   };
 }
 
-/** The whole redirect dance, as a browser would do it: start → IdP → callback. */
-async function ssoSignIn(b: Booted) {
-  const start = await b.app.inject({ method: 'GET', url: '/auth/oidc/start?return_to=/' });
+/** Cookies as a browser keeps them: replaced by name, dropped when cleared (Max-Age=0). */
+type Jar = Record<string, string>;
+type InjectedCookie = { name: string; value: string; maxAge?: number };
+
+function keep(jar: Jar, set: readonly InjectedCookie[]): Jar {
+  for (const c of set) {
+    if (c.maxAge === 0 || c.value === '') delete jar[c.name];
+    else jar[c.name] = c.value;
+  }
+  return jar;
+}
+
+/**
+ * start → IdP, as a browser does it. Since vibe-auth 1.0.28 the start sets a per-sign-in
+ * cookie that the callback requires (login CSRF), so the jar is not optional.
+ */
+async function ssoStart(b: Booted, jar: Jar = {}, query = 'return_to=/') {
+  const start = await b.app.inject({ method: 'GET', url: `/auth/oidc/start?${query}`, cookies: jar });
   expect(start.statusCode, start.body).toBe(302);
+  keep(jar, start.cookies);
   const atIdp = await fetch(String(start.headers['location']), { redirect: 'manual' });
   expect(atIdp.status).toBe(302);
   const callback = new URL(atIdp.headers.get('location')!);
   expect(callback.origin).toBe(PUBLIC_URL);
-  const res = await b.app.inject({ method: 'GET', url: callback.pathname + callback.search });
+  return { start, jar, callback: callback.pathname + callback.search };
+}
+
+/** The whole redirect dance, as a browser would do it: start → IdP → callback. */
+async function ssoSignIn(b: Booted, jar: Jar = {}) {
+  const { callback } = await ssoStart(b, jar);
+  const res = await b.app.inject({ method: 'GET', url: callback, cookies: jar });
+  keep(jar, res.cookies);
   const cookie = res.cookies.find((c) => c.name === 'v1040_session');
-  return { res, cookie, cookies: cookie ? { v1040_session: cookie.value } : undefined };
+  return { res, cookie, jar, cookies: cookie ? { v1040_session: cookie.value } : undefined };
 }
 
 async function localUser(b: Booted, o: { email: string; role: 'admin' | 'partner' | 'staff'; password?: string }) {
@@ -233,8 +256,8 @@ describe.skipIf(!dbAvailable)('single sign-on (P16)', () => {
       ['vibe-admin', 'admin'],
       ['vibe-it', 'admin'],
       ['vibe-partner', 'partner'],
-      // Falls out of the package's "least privileged role" fallback, not an explicit entry —
-      // pinned here because docs/sso.md promises it and a package upgrade could move it.
+      // An explicit entry in src/lib/vibeAuth.ts since vibe-auth 1.0.6, which stopped falling
+      // back to the least privileged role. Pinned because docs/sso.md promises it.
       ['vibe-manager', 'staff'],
       ['vibe-staff', 'staff'],
     ])('maps the suite group %s to the %s role', async (group, role) => {
@@ -257,6 +280,81 @@ describe.skipIf(!dbAvailable)('single sign-on (P16)', () => {
       idp.user = person('cookie');
       const { cookie } = await ssoSignIn(b);
       expect(cookie).toMatchObject({ httpOnly: true, sameSite: 'Strict', path: '/' });
+    });
+
+    describe('the sign-in cookie (vibe-auth 1.0.28, login CSRF)', () => {
+      const LOGIN_COOKIE = /^vibe_auth_login_/;
+      const mismatches = async () =>
+        (await auditRows('vibe.auth.login.failure', `detail->>'reason' = 'browser_mismatch' and detail->>'issuer' = $2`, [idp.issuer]))
+          .length;
+
+      it('is set by start, scoped to the callback, Secure exactly when the session cookie is', async () => {
+        idp.user = person('jar');
+        const { start } = await ssoStart(b);
+        const login = start.cookies.filter((c) => LOGIN_COOKIE.test(c.name));
+        expect(login).toHaveLength(1);
+        expect(login[0]).toMatchObject({ httpOnly: true, sameSite: 'Lax', path: '/auth/oidc/callback' });
+        expect(login[0]!.maxAge).toBeGreaterThan(0);
+        expect(Boolean(login[0]!.secure)).toBe(b.sessions.sessionCookieOptions.secure);
+      });
+
+      it('flows end to end: the callback gets it back, sets the session and clears it in one response', async () => {
+        const jo = person('jo');
+        idp.user = jo;
+        const { res, jar } = await ssoSignIn(b);
+        expect(res.statusCode, res.body).toBe(302);
+
+        // Both cookies on the wire, as separate Set-Cookie headers: the plugin's and the one
+        // `@fastify/cookie` writes for the session must not overwrite each other.
+        const raw = ([] as string[]).concat(res.headers['set-cookie'] ?? []);
+        expect(raw.some((h) => h.startsWith('v1040_session='))).toBe(true);
+        const cleared = raw.filter((h) => LOGIN_COOKIE.test(h));
+        expect(cleared).toHaveLength(1);
+        expect(cleared[0]).toMatch(/Max-Age=0/i);
+        expect(cleared[0]).toMatch(/Path=\/auth\/oidc\/callback/i);
+
+        // The browser is left with the session and nothing else.
+        expect(Object.keys(jar)).toEqual(['v1040_session']);
+        const me = await b.app.inject({ method: 'GET', url: '/api/me', cookies: jar });
+        expect(me.statusCode, me.body).toBe(200);
+        expect(me.json()).toMatchObject({ email: jo.email, sso: true });
+      });
+
+      it('REFUSES a callback opened in a browser that did not start the sign-in', async () => {
+        const mal = person('mallory');
+        idp.user = mal;
+        const before = await mismatches();
+        // The attacker's own sign-in, stopped at the callback and handed to someone else: their
+        // browser has no sign-in cookie for this state.
+        const { callback } = await ssoStart(b);
+        const res = await b.app.inject({ method: 'GET', url: callback });
+        expect(res.statusCode).toBe(401);
+        expect(res.headers['content-type']).toContain('text/html');
+        expect(res.body).toContain('not started in this browser');
+        expect(res.cookies.find((c) => c.name === 'v1040_session')).toBeUndefined();
+        expect(await liveSessions(mal.email!)).toHaveLength(0);
+        expect(await q(`select 1 from users where email = $1`, [mal.email])).toHaveLength(0);
+        expect(await mismatches()).toBe(before + 1);
+      });
+
+      it("refuses another sign-in's cookie, and the refused code cannot be replayed with the right one", async () => {
+        const two = person('twotabs');
+        idp.user = two;
+        const a = await ssoStart(b, {});
+        const other = await ssoStart(b, {});
+        // Wrong browser: it holds a sign-in cookie, but for a different sign-in.
+        const wrong = await b.app.inject({ method: 'GET', url: a.callback, cookies: other.jar });
+        expect(wrong.statusCode).toBe(401);
+        // The pending sign-in was spent by the refusal; the right cookie is too late for it.
+        const late = await b.app.inject({ method: 'GET', url: a.callback, cookies: a.jar });
+        expect(late.statusCode).toBeGreaterThanOrEqual(400); // unknown or spent state
+        expect(late.cookies.find((c) => c.name === 'v1040_session')).toBeUndefined();
+        expect(await liveSessions(two.email!)).toHaveLength(0);
+        // The other tab's sign-in is untouched and still completes.
+        const ok = await b.app.inject({ method: 'GET', url: other.callback, cookies: other.jar });
+        expect(ok.statusCode, ok.body).toBe(302);
+        expect(await liveSessions(two.email!)).toHaveLength(1);
+      });
     });
 
     it('REFUSES a token whose amr shows a password alone — no session, no cookie, failure audited', async () => {
@@ -496,11 +594,15 @@ describe.skipIf(!dbAvailable)('single sign-on (P16)', () => {
         const { res, cookies } = await ssoSignIn(b);
         expect(res.statusCode, res.body).toBe(302);
         expect((await b.app.inject({ method: 'GET', url: '/api/me', cookies: cookies! })).json()).toMatchObject({ role: 'admin' });
-        const refusals = await q(
-          `select 1 from audit_log where action = 'vibe.auth.role.changed' and user_id = $1 and detail->>'refused' = 'true'`,
+        // One refusal row, written by the engine (it asks countOtherActiveAdmins first).
+        const refusals = await q<{ reason: string }>(
+          `select detail->>'reason' as reason from audit_log where action = 'vibe.auth.role.changed' and user_id = $1 and detail->>'refused' = 'true'`,
           [userId],
         );
-        expect(refusals).toHaveLength(1);
+        expect(refusals).toEqual([{ reason: 'last_admin' }]);
+        // And the adapter holds the floor on its own, answering the package's "kept".
+        expect(await b.users.vibeAuthUsers.setRole(userId, 'staff')).toBe(false);
+        expect((await q(`select role from users where id = $1`, [userId]))[0]).toEqual({ role: 'admin' });
       } finally {
         if (parked.length) await q(`update users set disabled_at = null where id = any($1::uuid[])`, [parked.map((p) => p.id)]);
       }
@@ -544,6 +646,32 @@ describe.skipIf(!dbAvailable)('single sign-on (P16)', () => {
       expect(res.statusCode, res.body).toBe(200);
       // Local sign-in is unchanged: still pre-MFA, still asks for the second factor.
       expect(res.json()).toMatchObject({ mfaRequired: true });
+    });
+  });
+
+  describe('SESSION_SECURE=true (an HTTPS origin)', () => {
+    let b: Booted;
+    beforeAll(async () => {
+      b = await boot(idp, { SESSION_SECURE: 'true' });
+    });
+    afterAll(async () => b.close());
+
+    it('marks the sign-in cookie Secure along with the session cookie, whatever X-Forwarded-Proto says', async () => {
+      idp.user = person('secure');
+      // `tailscale serve` forwards plain HTTP to an origin the browser treats as secure; the
+      // flag follows SESSION_SECURE, never the request (src/config/env.ts).
+      const start = await b.app.inject({
+        method: 'GET',
+        url: '/auth/oidc/start?return_to=/',
+        headers: { 'x-forwarded-proto': 'http' },
+      });
+      expect(start.statusCode, start.body).toBe(302);
+      const login = start.cookies.find((c) => /^vibe_auth_login_/.test(c.name));
+      expect(login).toMatchObject({ secure: true, httpOnly: true, sameSite: 'Lax' });
+
+      const { res, cookie } = await ssoSignIn(b);
+      expect(res.statusCode, res.body).toBe(302);
+      expect(cookie).toMatchObject({ secure: true, sameSite: 'Strict' });
     });
   });
 

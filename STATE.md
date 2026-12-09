@@ -37,7 +37,11 @@ nontaxable by the engine alone, and four refundable-credit lines computed and sh
 and three questions raised (Q28–Q30). The node map is at `2025.2`. **v0.12.1 images are
 published** as of 2026-09-27 (release run 30, on merge `28c9ad2`, dispatched by hand — again no
 git tag), carrying that review and the `/health` liveness fix from the appliance incident, both
-via PR #9 (`5169c31`).
+via PR #9 (`5169c31`). **v0.12.2 images are published** as of 2026-12-07 (release runs 31 and
+32, on merge `90c3b47`, and this time the git tag `v0.12.2` was pushed), carrying
+`@kisaesdevlab/vibe-auth` 1.0.28 from PR #14 (`f903de1`); see *v0.12.2* below. **v0.12.3 images
+are published** as of 2026-12-07 (release run 33, on merge `538b947`, tag push only), carrying
+`@kisaesdevlab/vibe-auth` 1.0.30 from PR #17; see *v0.12.3* below.
 **Blocked by:** nothing for development. P14 cannot *exit* until Router region pinning
 lands (QUESTIONS.md Q11). P16 cannot *exit* until it has been signed into from a real browser
 against a real Vibe Auth (below). P17 cannot *exit* until Q21 is answered and the fixture
@@ -131,6 +135,47 @@ had been broken or missing since P0 were closed, and each found a real defect on
 skips locally — the auth package is stubbed here, so CI is the only place its 28 run) and 16 in
 the UI, against a real Postgres at 0013. `npm run lint` clean in both packages.
 `npm run draft -- --truth` still 13 agreed, 0 disagreed.
+
+### v0.12.3 — the Vibe Auth 1.0.30 client
+
+Cut 2026-12-07. A patch release: `@kisaesdevlab/vibe-auth` 1.0.28 → 1.0.30 in the server and the
+UI, and the request log no longer writes query strings. From the package: when authentik does not
+answer, `/auth/oidc/start` sends the browser back to `/?vibe_auth_error=idp_unreachable` instead
+of a 503 or a blank 502, and `LoginPanel` says the identity provider could not be reached (nothing
+here starts sign-in on its own, so there is no loop); the callback's token exchange, JWKS and
+userinfo wait `VIBE_OIDC_TIMEOUT_MS` (default 15000) and retry once when nothing answered, failing
+with `idp_timeout` / `idp_unreachable` rather than `token_invalid`. Here: Fastify's default request
+serializer wrote the OIDC callback's `code` and `state` into the log; `src/lib/logger.ts` keeps
+its fields and redacts the query string (`test/logger.test.ts`). Still no `markStepUp` or
+`rebindIdentity`, deliberately. The same three version sites move together. **Published 2026-12-07
+as release run 33** (`47868978214`), triggered by pushing the annotated git tag `v0.12.3` on merge
+`538b947` (PR #17) and nothing else — no dispatch this time, so there is one build: on all three
+packages (`vibe-1040`, `-sidecar`, `-opentax`) `0.12.3`, `0.12` and `latest` are the same digest
+(`vibe-1040` `sha256:d60a6fba…`, sidecar `sha256:2eb703fb…`, opentax `sha256:0e7c2124…`). The
+tag-triggered path names the version `0.12.3` (no `v`), as run 32 did for `0.12.2`.
+
+### v0.12.2 — the Vibe Auth 1.0.28 client
+
+Cut 2026-12-07 from merge `f903de1` (PR #14), on Kurt's instruction to cut patch releases for the
+products that took the 1.0.28 client. A patch release with one change: `@kisaesdevlab/vibe-auth`
+1.0.4 → 1.0.28 (*Decision log, 2026-12-06*). From the package: a sign-in is bound to the browser
+that started it (the `vibe_auth_login_*` cookie, `Secure` exactly when `SESSION_SECURE` is), a
+`return_to` can no longer send a signed-in user off-site, and the D34 hold fix. Here: the role
+map stated in full, the last-admin floor also the engine's, and `breakglass status`/`verify`
+working.
+
+**What does not change.** Q21 is still unanswered, so the draft return still must not be pointed
+at live client data; P16 still cannot exit until it has been signed into from a real browser
+against a real Vibe Auth. All three version sites move together — `package.json`,
+`package-lock.json` and `APP_VERSION` in `src/router/client.ts`. **Published 2026-12-07 as
+release run 31** (`47854664198`), dispatched by hand against merge `90c3b47` (PR #15, the version
+bump) with the tag input `v0.12.2`: the appliance, the sidecar and the OpenTax engine image at
+`v0.12.2` and `latest`, verify and publish both green. **The git tag `v0.12.2` was then pushed
+from an agent session and accepted** — the first time since v0.10.0 — so the tag-triggered path
+of `release.yml` ran for the first time as **run 32** (`47855980417`), also green, and published
+`0.12.2` and the floating `0.12` from the same commit. It also moved `latest`: on all three
+packages `latest` is run 32's build, while `v0.12.2` is run 31's (same commit, different digests).
+The tags v0.11.0, v0.12.0 and v0.12.1 are still not pushed.
 
 ### v0.12.1 — the appliance comes up, and the OpenTax review lands
 
@@ -1001,7 +1046,7 @@ historical — read this table first.
 | DigitalOcean provider configured in the Router; `glm-5.3-flash` probed for vision; policies bound | P4, P7, P8 | **runbook step**, decided 2026-09-02 — see decision log |
 | Router OpenAPI spec published | P3 | **moot** — no spec exists; SDK is the contract (Q3) |
 | DigitalOcean DPA executed | before live client data | not started |
-| Vibe Auth client `@kisaesdevlab/vibe-auth` ≥ 1.0.4 on GitHub Packages | P16 | **published** — 1.0.0–1.0.4 listed 2026-09-19. Restricted package: installs need `read:packages`. CI's `GITHUB_TOKEN` reads it today (confirmed by PR #1's run); if that ever 403s, the package's *Manage Actions access* no longer grants this repo |
+| Vibe Auth client `@kisaesdevlab/vibe-auth` ≥ 1.0.28 on GitHub Packages | P16 | **published**; pinned `^1.0.28` 2026-12-06 (was `^1.0.4`; see the decision log). 1.0.0–1.0.4 listed 2026-09-19. Restricted package: installs need `read:packages`. CI's `GITHUB_TOKEN` reads it today (confirmed by PR #1's run); if that ever 403s, the package's *Manage Actions access* no longer grants this repo |
 | Vibe Auth broker ≥ 1.0.4 deployed and this app registered with it | P16 exit | **operator step** — `docs/sso.md`. Before 1.0.4 an MFA-enrolling sign-in carried no MFA `amr` and would be refused here (Q18) |
 | Vibe-Appliance manifest `sso` block + env-template keys for `vibe-1040` | P16 LAN-box check | **not started, outside this repo** — scoped out 2026-09-19 (Q19); checklist in `docs/sso.md`. **Unblocked 2026-09-22:** v0.10.0 is published, so the manifest change may now land without the release-ordering hazard in Vibe Auth's findings. **Added 2026-09-20:** the block now carries `breakglassStatusCommand`, which the appliance schema rejects under strict validation (`sso` is `additionalProperties: false`) and `lib/identity.sh` does not read — the schema key and the status-pill / `oidc_only`-guard wiring are appliance work, item 1 of the same checklist |
 | OpenTax engine, pinned version, verified by checksum | P17 stages 2–3 | **not started** — `filedcom/opentax`, AGPL v3, launched 2026-09-22 by the Open Tax Technology Alliance. A `deno compile` single binary, so it needs a glibc base and cannot live in this repo's Alpine runtime image. Young and largely AI-maintained: pin the release and verify the SHA-256, never `install.sh \| sh` into latest |
@@ -1042,6 +1087,17 @@ requires an explicit decision entry below, not a silent implementation choice.
 
 Append here when a locked decision changes or a significant implementation choice is made
 that future phases depend on. Date, decision, reason, phases affected.
+
+**2026-12-06 — `@kisaesdevlab/vibe-auth` 1.0.4 → 1.0.28 (P16).** What changed here: the
+login-CSRF sign-in cookie (`vibe_auth_login_*`, Path `/auth/oidc/callback`) is required by the
+callback, and its `Secure` is `SESSION_SECURE` via `loginCookieSecure`, never the request
+scheme; the role map is stated in full (1.0.6 no longer maps `vibe-manager` for this
+vocabulary); the last-admin floor is now also the engine's (`countOtherActiveAdmins`) and
+`setRole` answers `false` instead of writing its own row; `breakglass status` reports the
+authenticator (`breakglassCheck`) and `breakglass verify` works (`verifyLocalPassword`);
+`auth.ready()` logs IdP reachability after listen. **Not adopted:** `rebindIdentity` (no step-up
+here; Test connection on authentik signs an SSO-born admin out, documented) and
+`requireResolvedRole` (left off, as the package intends for products). Q18 unchanged.
 
 **2026-09-28 — Form 1040 line 8 becomes a computed rollup of the Schedule 1 income lines; the
 appliance gets the engine.** (§10, §14, QUESTIONS.md Q27 and Q28. Kurt's call, in his own words:

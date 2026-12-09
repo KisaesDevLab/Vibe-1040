@@ -36,12 +36,13 @@ import { DraftEngineError } from './draft/client.ts';
 import { loadStartupSettings, startupSettings } from './settings/runtime.ts';
 import { setting } from './settings/store.ts';
 import { NodeMapMissingError } from './draft/nodes.ts';
+import { loggerOptions } from './lib/logger.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
 export async function buildServer() {
   const app = Fastify({
-    logger: { level: env.LOG_LEVEL },
+    logger: loggerOptions(env.LOG_LEVEL),
     // A 300 DPI page inline as base64 is roughly 800 KB; a 60-page bundle upload is much
     // larger. This is the upload limit, not the router's.
     bodyLimit: 64 * 1024 * 1024,
@@ -238,8 +239,8 @@ async function main(): Promise<void> {
   await vibeAuth.start();
   const sso = vibeAuth.status();
   // Says nothing about whether the identity provider answered: `start()` begins discovery in
-  // the background and returns, so at this point it never has. The engine logs the outcome
-  // itself ("identity provider discovered", or an `idp.unreachable` audit row), and
+  // the background and returns, so at this point it never has. `vibeAuth.ready()` (below, after
+  // listening, so a slow IdP never holds the port) reports the first attempt's outcome;
   // /auth/status reports it live.
   console.log(
     `[startup] sign-in mode: ${sso.mode}` +
@@ -252,6 +253,13 @@ async function main(): Promise<void> {
   const app = await buildServer();
   await app.listen({ port: env.PORT, host: '0.0.0.0' });
   console.log(`[startup] listening on ${env.PORT}`);
+  if (sso.oidc.enabled) {
+    void vibeAuth.ready().then((reachable) =>
+      reachable
+        ? console.log('[startup] identity provider reachable')
+        : console.warn('[startup] identity provider NOT reachable yet — local sign-in works; retrying in the background'),
+    );
+  }
 
   /**
    * Does the node map still match the engine it is pointed at? (P17, §14.)

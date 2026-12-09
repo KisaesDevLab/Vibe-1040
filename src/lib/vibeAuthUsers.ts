@@ -27,7 +27,7 @@ import type {
 } from '@kisaesdevlab/vibe-auth';
 import { and, eq, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import { audit, type AuditAction } from '../audit/log.ts';
-import { hashPassword } from '../auth/credentials.ts';
+import { hashPassword, verifyPassword } from '../auth/credentials.ts';
 import { db } from '../db/client.ts';
 import { users } from '../db/schema.ts';
 
@@ -159,6 +159,18 @@ function toVibeUser(row: UserRow): VibeUser {
   };
 }
 
+/** Active admins other than `userId` and other than break-glass (see `setRole`). */
+async function otherActiveAdmins(userId: string): Promise<number> {
+  const conditions = [eq(users.role, ADMIN_ROLE), isNull(users.disabledAt), ne(users.email, BREAKGLASS_EMAIL)];
+  // The package passes back whatever id it holds; a non-uuid would make Postgres throw.
+  if (UUID.test(userId)) conditions.push(ne(users.id, userId));
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(users)
+    .where(and(...conditions));
+  return row?.n ?? 0;
+}
+
 /** A hash of 48 random bytes that are then discarded. Nothing can sign in with it. */
 async function unusablePasswordHash(): Promise<string> {
   return hashPassword(randomBytes(48).toString('base64url'));
@@ -208,30 +220,27 @@ export const vibeAuthUsers: UserAdapter = {
     // Admin → Users or Admin → Authentication to undo it — the lockout the admin route's
     // own `self_lockout` rule exists to prevent. Keep the role and say so. Break-glass does
     // not count as "another admin": it is an emergency account, not someone at a desk.
+    //
+    // Since vibe-auth 1.0.6 the engine asks `countOtherActiveAdmins` first and refuses (and
+    // audits `role.changed` with `refused: true`) before calling this. The check stays here
+    // too, returning `false` — the package's "kept" answer, which it audits the same way — so
+    // the floor holds for any caller and any future engine that skips the count.
     if (next !== ADMIN_ROLE) {
       const [target] = await db.select({ role: users.role }).from(users).where(eq(users.id, userId)).limit(1);
-      if (target?.role === ADMIN_ROLE) {
-        const others = await db
-          .select({ id: users.id })
-          .from(users)
-          .where(and(eq(users.role, ADMIN_ROLE), isNull(users.disabledAt), ne(users.id, userId), ne(users.email, BREAKGLASS_EMAIL)))
-          .limit(1);
-        if (others.length === 0) {
-          console.warn(
-            `[vibe-auth] refused to sync role ${next} onto user ${userId}: it is the last active admin. ` +
-              'Add the user to vibe-admin at the identity provider, or make another admin first.',
-          );
-          await audit({
-            action: 'vibe.auth.role.changed',
-            userId,
-            detail: { refused: true, from: ADMIN_ROLE, to: next, why: 'last_active_admin', note: 'role kept; supersedes the adjacent role.changed row' },
-          }).catch(() => undefined);
-          return;
-        }
+      if (target?.role === ADMIN_ROLE && (await otherActiveAdmins(userId)) === 0) {
+        console.warn(
+          `[vibe-auth] refused to sync role ${next} onto user ${userId}: it is the last active admin. ` +
+            'Add the user to vibe-admin at the identity provider, or make another admin first.',
+        );
+        return false;
       }
     }
 
     await db.update(users).set({ role: next, updatedAt: new Date() }).where(eq(users.id, userId));
+  },
+
+  async countOtherActiveAdmins(excludeUserId) {
+    return otherActiveAdmins(excludeUserId);
   },
 
   async createLocalUser(input: CreateLocalUserInput) {
@@ -249,6 +258,17 @@ export const vibeAuthUsers: UserAdapter = {
       .returning();
     if (!row) throw new Error('user insert returned no row');
     return toVibeUser(row);
+  },
+
+  /**
+   * For `breakglass verify` (the appliance checks its stored password still opens the account
+   * before allowing `oidc_only`, e.g. after a restore). A plain comparison: no lockout, no
+   * failed-attempt count, no audit row — it is not a sign-in.
+   */
+  async verifyLocalPassword(userId, password) {
+    if (!UUID.test(userId)) return false;
+    const [row] = await db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, userId)).limit(1);
+    return row ? verifyPassword(password, row.hash) : false;
   },
 
   async setLocalPassword(userId, password) {
